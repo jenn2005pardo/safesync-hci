@@ -1,0 +1,1086 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>SafeSync — Rediseño de Almacenamiento para Google Fotos</title>
+  <style>
+    :root {
+      --blue: #1a73e8;
+      --blue-bg: #e8f0fe;
+      --blue-text: #1967d2;
+      --red: #d93025;
+      --red-bg: #fce8e6;
+      --red-border: #fad2cf;
+      --green: #137333;
+      --green-bg: #e6f4ea;
+      --green-border: #ceead6;
+      --amber: #b06000;
+      --amber-bg: #fef7e0;
+      --bg-page: #eef2f6;
+      --surface: #ffffff;
+      --surface-soft: #f1f3f4;
+      --surface-subtle: #f8f9fa;
+      --border: #dadce0;
+      --text: #202124;
+      --text-muted: #5f6368;
+      --shadow: 0 12px 32px rgba(32, 33, 36, 0.14);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: var(--bg-page);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .app-shell {
+      width: 100%;
+      max-width: 430px;
+      min-height: 100vh;
+      min-height: 100dvh;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+
+    @media (min-width: 520px) {
+      body { padding: 20px 16px; }
+      .app-shell {
+        min-height: 760px;
+        height: min(840px, calc(100vh - 40px));
+        border-radius: 28px;
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow);
+      }
+    }
+
+    /* Header */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px 16px 12px;
+      border-bottom: 1px solid var(--surface-soft);
+      background: var(--surface);
+      z-index: 2;
+    }
+
+    .icon-btn {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.15s;
+    }
+    .icon-btn:hover { background: var(--surface-soft); }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--blue);
+      display: inline-block;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+    .badge-both {
+      background: var(--green-bg);
+      color: var(--green);
+      border: 1px solid var(--green-border);
+    }
+    .badge-cloud {
+      background: var(--blue-bg);
+      color: var(--blue-text);
+      border: 1px solid #d2e3fc;
+    }
+    .badge-trash {
+      background: var(--amber-bg);
+      color: var(--amber);
+      border: 1px solid #fce8b2;
+    }
+
+    /* Main Content */
+    .view-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .view { display: none; flex-direction: column; gap: 14px; flex: 1; }
+    .view.active { display: flex; }
+
+    /* Storage Meter */
+    .storage-card {
+      background: var(--surface-subtle);
+      border: 1px solid var(--surface-soft);
+      border-radius: 14px;
+      padding: 10px 12px;
+    }
+    .storage-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .storage-row strong { color: var(--text); }
+    .storage-track {
+      height: 7px;
+      background: #e8eaed;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .storage-fill {
+      height: 100%;
+      background: var(--blue);
+      border-radius: 999px;
+      transition: width 0.3s ease, background 0.3s ease;
+    }
+    .storage-fill.high { background: #e37400; }
+    .storage-fill.critical { background: var(--red); }
+
+    /* Viewer Media */
+    .media-frame {
+      flex: 1;
+      min-height: 290px;
+      border-radius: 18px;
+      overflow: hidden;
+      position: relative;
+      background: var(--surface-soft);
+      border: 1px solid var(--surface-soft);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .media-frame svg.art { width: 100%; height: 100%; display: block; object-fit: cover; }
+
+    .media-overlay-label {
+      position: absolute;
+      left: 12px;
+      bottom: 12px;
+      background: rgba(32, 33, 36, 0.72);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      backdrop-filter: blur(4px);
+    }
+
+    .media-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 0 2px;
+    }
+    .media-meta h1 {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 3px;
+    }
+    .media-meta p {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .status-note {
+      font-size: 12px;
+      color: var(--text-muted);
+      background: var(--surface-subtle);
+      border-radius: 10px;
+      padding: 8px 10px;
+      line-height: 1.4;
+    }
+
+    /* Bifurcated Action Bar */
+    .action-bar {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 10px;
+      margin-top: auto;
+      padding-top: 4px;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 999px;
+      padding: 13px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: transform 0.1s, filter 0.15s, background 0.15s;
+      min-height: 48px;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-neutral {
+      background: var(--surface-soft);
+      color: var(--blue);
+      border: 1px solid var(--border);
+    }
+    .btn-neutral:hover { background: #e8eaed; }
+    .btn-primary {
+      background: var(--blue);
+      color: #fff;
+    }
+    .btn-primary:hover { filter: brightness(0.95); }
+    .btn-danger-soft {
+      background: var(--red-bg);
+      color: var(--red);
+      border: 1px solid var(--red-border);
+    }
+    .btn-danger-soft:hover { background: #f9d7d4; }
+    .btn-danger {
+      background: var(--red);
+      color: #fff;
+    }
+    .btn-text {
+      background: transparent;
+      color: var(--text-muted);
+      min-height: 40px;
+      padding: 8px 16px;
+    }
+    .btn-text:hover { background: var(--surface-soft); }
+
+    /* Gallery & Trash Lists */
+    .section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .section-head h2 { font-size: 16px; font-weight: 700; }
+    .section-sub { font-size: 13px; color: var(--text-muted); line-height: 1.4; }
+
+    .item-list { display: flex; flex-direction: column; gap: 10px; }
+    .item-card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--surface);
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .item-card:hover { background: var(--surface-subtle); }
+    .thumb {
+      width: 60px;
+      height: 60px;
+      border-radius: 12px;
+      overflow: hidden;
+      flex-shrink: 0;
+      background: var(--surface-soft);
+    }
+    .thumb svg { width: 100%; height: 100%; display: block; }
+    .item-info { flex: 1; min-width: 0; }
+    .item-info strong {
+      display: block;
+      font-size: 14px;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .item-info span {
+      display: block;
+      font-size: 12px;
+      color: var(--text-muted);
+      margin: 2px 0 5px;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 36px 20px;
+      color: var(--text-muted);
+      background: var(--surface-subtle);
+      border-radius: 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .empty-state strong { color: var(--text); font-size: 15px; }
+    .empty-state p { font-size: 13px; line-height: 1.4; }
+
+    /* Bottom Navigation */
+    .bottom-nav {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-top: 1px solid var(--surface-soft);
+      background: var(--surface);
+      padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+    }
+    .nav-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 6px 4px;
+      font-size: 11px;
+      font-weight: 600;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+    .nav-btn.active { color: var(--blue); }
+    .nav-btn.active .nav-pill { background: var(--blue-bg); }
+    .nav-pill {
+      padding: 3px 16px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .count-dot {
+      position: absolute;
+      top: -2px;
+      right: 4px;
+      background: var(--blue);
+      color: #fff;
+      font-size: 10px;
+      min-width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 4px;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(32, 33, 36, 0.56);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 20;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-card {
+      width: 100%;
+      background: var(--surface);
+      border-radius: 26px;
+      padding: 22px 20px 18px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      animation: popIn 0.16s ease-out;
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .modal-card h2 {
+      font-size: 19px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.25;
+    }
+    .modal-card > p {
+      font-size: 13px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .compare-box {
+      border-radius: 14px;
+      padding: 13px 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .compare-box small {
+      display: block;
+      font-size: 12px;
+      font-weight: 500;
+      opacity: 0.9;
+      margin-top: 2px;
+    }
+    .compare-blue { background: var(--blue-bg); color: var(--blue-text); }
+    .compare-green { background: var(--green-bg); color: var(--green); }
+    .compare-red { background: var(--red-bg); color: var(--red); border: 1px solid var(--red-border); }
+
+    .modal-note {
+      background: var(--surface-subtle);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      line-height: 1.35;
+    }
+
+    .modal-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    /* Toast */
+    .toast {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 76px;
+      background: #303134;
+      color: #fff;
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+      z-index: 30;
+    }
+    .toast.show { display: flex; }
+    .toast button {
+      border: none;
+      background: transparent;
+      color: #8ab4f8;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      padding: 4px 6px;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="top-bar" id="top-bar"></header>
+
+    <!-- Main Views -->
+    <main class="view-area">
+      <!-- Vista 1: Visor Multimedia (Pantalla 1) -->
+      <section id="view-viewer" class="view active" aria-label="Visor multimedia"></section>
+
+      <!-- Vista 2: Galería de archivos de demostración -->
+      <section id="view-gallery" class="view" aria-label="Galería de archivos"></section>
+
+      <!-- Vista 3: Papelera local de 30 días -->
+      <section id="view-trash" class="view" aria-label="Papelera local de 30 días"></section>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Navegación principal">
+      <button type="button" class="nav-btn active" data-tab="viewer">
+        <span class="nav-pill">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+        </span>
+        <span>Visor</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="gallery">
+        <span class="nav-pill">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        </span>
+        <span>Galería</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="trash">
+        <span class="nav-pill">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+          <span class="count-dot" id="trash-count" hidden>0</span>
+        </span>
+        <span>Papelera local</span>
+      </button>
+    </nav>
+
+    <!-- Toast Feedback -->
+    <div id="toast" class="toast" role="status" aria-live="polite">
+      <span id="toast-text"></span>
+      <button type="button" id="toast-undo">DESHACER</button>
+    </div>
+
+    <!-- Modal Pantalla 2: Liberar espacio del celular (Feedforward) -->
+    <div id="modal-release" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-release-title">
+      <div class="modal-card">
+        <h2 id="modal-release-title">¿Liberar espacio en este equipo?</h2>
+        <p>El archivo se desvincula de la memoria física sin alterar tu respaldo en Google Fotos.</p>
+
+        <div class="compare-box compare-blue">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          <div>
+            <span id="release-phone-label">Tu Teléfono: +1.4 GB liberados</span>
+            <small>Disponible para nuevas fotos y videos</small>
+          </div>
+        </div>
+
+        <div class="compare-box compare-green">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/><polyline points="9 13 11 15 15 11"/></svg>
+          <div>
+            <span>Google Fotos: Respaldo protegido</span>
+            <small>Seguirá visible en tu cuenta con conexión</small>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-confirm-release" class="btn btn-primary">Confirmar y liberar 1.4 GB</button>
+          <button type="button" id="btn-cancel-release" class="btn btn-text">Cancelar</button>
+        </div>
+
+        <div class="modal-note">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Podrás restaurar la copia local a tu equipo durante 30 días desde la Papelera local.</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Borrado Destructivo: Borrar de la cuenta -->
+    <div id="modal-delete" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-delete-title">
+      <div class="modal-card">
+        <h2 id="modal-delete-title">¿Eliminar de todas partes?</h2>
+        <p>Esta acción destructiva quita el archivo de tu teléfono y de tu cuenta de Google Fotos.</p>
+
+        <div class="compare-box compare-red">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <div>
+            <span id="delete-item-label">Se eliminará IMG_20261018.mp4</span>
+            <small>Ya no aparecerá en dispositivos vinculados</small>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-confirm-delete" class="btn btn-danger">Sí, borrar de la cuenta</button>
+          <button type="button" id="btn-switch-release" class="btn btn-neutral">Mejor solo liberar del celular</button>
+          <button type="button" id="btn-cancel-delete" class="btn btn-text">Cancelar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'safesync_state_v1';
+    const DEVICE_CAPACITY_GB = 64.0;
+    const BASE_OTHER_DATA_GB = 57.9;
+
+    const DEFAULT_ITEMS = [
+      {
+        id: 'vid-clase',
+        title: 'IMG_20261018.mp4',
+        label: 'Video de Clase 4K',
+        dateText: 'Grabado hoy a las 11:20 AM',
+        sizeGB: 1.4,
+        isVideo: true,
+        duration: '04:32',
+        palette: 'lecture',
+        status: 'both',
+        releasedAt: null
+      },
+      {
+        id: 'foto-pizarra',
+        title: 'Apuntes_HCI_Progreso2.jpg',
+        label: 'Foto de Pizarra',
+        dateText: 'Ayer a las 10:45 AM',
+        sizeGB: 0.3,
+        isVideo: false,
+        duration: '',
+        palette: 'notes',
+        status: 'both',
+        releasedAt: null
+      },
+      {
+        id: 'vid-familia',
+        title: 'Viaje_Familiar_Q2.mp4',
+        label: 'Video Familiar HD',
+        dateText: '12 de octubre',
+        sizeGB: 0.8,
+        isVideo: true,
+        duration: '02:18',
+        palette: 'family',
+        status: 'both',
+        releasedAt: null
+      }
+    ];
+
+    function cloneDefaults() {
+      return {
+        tab: 'viewer',
+        selectedId: 'vid-clase',
+        items: DEFAULT_ITEMS.map(item => ({ ...item }))
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return cloneDefaults();
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.items)) return cloneDefaults();
+        return parsed;
+      } catch {
+        return cloneDefaults();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch {
+        // Storage unavailable in restricted browsing modes.
+      }
+    }
+
+    let state = loadState();
+    let lastSnapshot = null;
+    let toastTimer = null;
+
+    function formatSize(gb) {
+      return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(gb * 1000)} MB`;
+    }
+
+    function getUsedGB() {
+      const localItemsGB = state.items
+        .filter(i => i.status === 'both')
+        .reduce((sum, i) => sum + i.sizeGB, 0);
+      return BASE_OTHER_DATA_GB + localItemsGB;
+    }
+
+    function getBadgeInfo(status) {
+      if (status === 'both') {
+        return {
+          cls: 'badge badge-both',
+          text: 'En teléfono: Sí • En nube: Respaldado',
+          desc: 'Hay una copia en este equipo y otra respaldada en tu cuenta de Google Fotos.'
+        };
+      }
+      if (status === 'cloud') {
+        return {
+          cls: 'badge badge-cloud',
+          text: 'Solo en nube • Espacio liberado',
+          desc: 'No ocupa memoria física en este celular. Sigue segura en Google Fotos con conexión.'
+        };
+      }
+      return {
+        cls: 'badge badge-trash',
+        text: 'Eliminada de la cuenta',
+        desc: 'Este elemento ya no está en el teléfono ni en la nube.'
+      };
+    }
+
+    function getArtworkSVG(palette, isVideo, duration) {
+      if (palette === 'lecture') {
+        return `
+          <svg class="art" viewBox="0 0 360 320" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+            <defs>
+              <linearGradient id="gLec" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#dbeafe"/>
+                <stop offset="100%" stop-color="#bfdbfe"/>
+              </linearGradient>
+            </defs>
+            <rect width="360" height="320" fill="url(#gLec)"/>
+            <rect x="44" y="42" width="272" height="162" rx="14" fill="#ffffff" stroke="#93c5fd" stroke-width="4"/>
+            <rect x="68" y="70" width="120" height="12" rx="6" fill="#1a73e8"/>
+            <rect x="68" y="96" width="210" height="8" rx="4" fill="#cbd5e1"/>
+            <rect x="68" y="114" width="180" height="8" rx="4" fill="#cbd5e1"/>
+            <rect x="68" y="138" width="94" height="44" rx="8" fill="#e8f0fe"/>
+            <rect x="174" y="138" width="110" height="44" rx="8" fill="#e6f4ea"/>
+            <path d="M0 245 Q90 218 180 245 T360 245 L360 320 L0 320 Z" fill="#93c5fd" opacity="0.5"/>
+            ${isVideo ? `<circle cx="180" cy="146" r="34" fill="rgba(32,33,36,0.72)"/><polygon points="171,130 198,146 171,162" fill="#fff"/>` : ''}
+            ${duration ? `<rect x="278" y="274" width="60" height="24" rx="12" fill="rgba(32,33,36,0.72)"/><text x="308" y="290" text-anchor="middle" font-size="11" font-weight="bold" fill="#fff" font-family="sans-serif">${duration}</text>` : ''}
+          </svg>`;
+      }
+      if (palette === 'notes') {
+        return `
+          <svg class="art" viewBox="0 0 360 320" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+            <rect width="360" height="320" fill="#f0fdf4"/>
+            <rect x="52" y="36" width="256" height="248" rx="18" fill="#ffffff" stroke="#86efac" stroke-width="3"/>
+            <rect x="80" y="68" width="136" height="12" rx="6" fill="#137333"/>
+            <rect x="80" y="96" width="200" height="8" rx="4" fill="#d1fae5"/>
+            <rect x="80" y="116" width="176" height="8" rx="4" fill="#d1fae5"/>
+            <rect x="80" y="136" width="190" height="8" rx="4" fill="#d1fae5"/>
+            <circle cx="114" cy="202" r="30" fill="#e6f4ea" stroke="#137333" stroke-width="2"/>
+            <path d="M144 202 H214" stroke="#137333" stroke-width="3" stroke-dasharray="6 4"/>
+            <circle cx="244" cy="202" r="30" fill="#e8f0fe" stroke="#1a73e8" stroke-width="2"/>
+          </svg>`;
+      }
+      return `
+        <svg class="art" viewBox="0 0 360 320" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="gFam" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#fde68a"/>
+              <stop offset="60%" stop-color="#fca5a5"/>
+              <stop offset="100%" stop-color="#93c5fd"/>
+            </linearGradient>
+          </defs>
+          <rect width="360" height="320" fill="url(#gFam)"/>
+          <circle cx="268" cy="86" r="34" fill="#fef3c7" opacity="0.9"/>
+          <path d="M0 218 L92 142 L176 208 L260 128 L360 212 L360 320 L0 320 Z" fill="#475569" opacity="0.55"/>
+          <path d="M0 248 L120 184 L232 246 L360 198 L360 320 L0 320 Z" fill="#1e293b" opacity="0.55"/>
+          ${isVideo ? `<circle cx="180" cy="146" r="34" fill="rgba(32,33,36,0.72)"/><polygon points="171,130 198,146 171,162" fill="#fff"/>` : ''}
+          ${duration ? `<rect x="278" y="274" width="60" height="24" rx="12" fill="rgba(32,33,36,0.72)"/><text x="308" y="290" text-anchor="middle" font-size="11" font-weight="bold" fill="#fff" font-family="sans-serif">${duration}</text>` : ''}
+        </svg>`;
+    }
+
+    function getDaysLeft(ts) {
+      if (!ts) return 30;
+      const elapsedDays = Math.floor((Date.now() - ts) / 86400000);
+      return Math.max(1, 30 - elapsedDays);
+    }
+
+    function showToast(message, allowUndo) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-text').textContent = message;
+      document.getElementById('toast-undo').style.display = allowUndo ? 'inline-block' : 'none';
+      toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 4800);
+    }
+
+    function snapshot() {
+      lastSnapshot = JSON.parse(JSON.stringify(state));
+    }
+
+    function undoLast() {
+      if (!lastSnapshot) return;
+      state = lastSnapshot;
+      lastSnapshot = null;
+      saveState();
+      document.getElementById('toast').classList.remove('show');
+      render();
+    }
+
+    function renderStorageCard() {
+      const used = getUsedGB();
+      const pct = Math.min(100, (used / DEVICE_CAPACITY_GB) * 100);
+      const cls = pct >= 93 ? 'critical' : pct >= 85 ? 'high' : '';
+      return `
+        <div class="storage-card">
+          <div class="storage-row">
+            <span>Memoria del celular (64 GB)</span>
+            <strong>${used.toFixed(1)} GB usados (${Math.round(pct)}%)</strong>
+          </div>
+          <div class="storage-track">
+            <div class="storage-fill ${cls}" style="width:${pct.toFixed(1)}%"></div>
+          </div>
+        </div>`;
+    }
+
+    function renderTopBar() {
+      const bar = document.getElementById('top-bar');
+      if (state.tab === 'viewer') {
+        const item = state.items.find(i => i.id === state.selectedId && i.status !== 'deleted');
+        const badge = item ? getBadgeInfo(item.status) : null;
+        bar.innerHTML = `
+          <button type="button" class="icon-btn" id="btn-back-gallery" aria-label="Volver a la galería">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          </button>
+          ${badge ? `<span class="${badge.cls}">${badge.text}</span>` : `<span class="brand-title"><span class="brand-dot"></span>SafeSync</span>`}
+          <div style="width:38px;flex-shrink:0"></div>`;
+        document.getElementById('btn-back-gallery').addEventListener('click', () => switchTab('gallery'));
+      } else {
+        bar.innerHTML = `
+          <div class="brand-title"><span class="brand-dot"></span>SafeSync</div>
+          <button type="button" class="btn-text" id="btn-reset-demo" style="font-size:12px;font-weight:700;border:none;border-radius:999px;cursor:pointer;">Reiniciar demo</button>`;
+        document.getElementById('btn-reset-demo').addEventListener('click', resetDemo);
+      }
+    }
+
+    function renderViewer() {
+      const view = document.getElementById('view-viewer');
+      let item = state.items.find(i => i.id === state.selectedId && i.status !== 'deleted');
+      if (!item) {
+        item = state.items.find(i => i.status !== 'deleted');
+        if (item) state.selectedId = item.id;
+      }
+
+      if (!item) {
+        view.innerHTML = `
+          ${renderStorageCard()}
+          <div class="empty-state" style="margin-top:20px;">
+            <strong>No quedan archivos en esta vista</strong>
+            <p>Eliminaste todos los archivos de demostración de la cuenta. Puedes reiniciar la demo para probar de nuevo el flujo principal.</p>
+            <button type="button" class="btn btn-primary" id="btn-empty-reset">Reiniciar demostración</button>
+          </div>`;
+        document.getElementById('btn-empty-reset').addEventListener('click', resetDemo);
+        return;
+      }
+
+      const info = getBadgeInfo(item.status);
+      const isBoth = item.status === 'both';
+
+      view.innerHTML = `
+        ${renderStorageCard()}
+        <div class="media-frame">
+          ${getArtworkSVG(item.palette, item.isVideo, item.duration)}
+          <span class="media-overlay-label">${item.label}</span>
+        </div>
+        <div class="media-meta">
+          <div>
+            <h1>${item.title}</h1>
+            <p>${formatSize(item.sizeGB)} • ${item.dateText}</p>
+          </div>
+        </div>
+        <div class="status-note">${info.desc}</div>
+        <div class="action-bar">
+          ${isBoth
+            ? `<button type="button" id="btn-open-release" class="btn btn-neutral">
+                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><polyline points="12 12 16 8"/><polyline points="12 8 16 8 16 12"/></svg>
+                 Liberar del celular
+               </button>`
+            : `<button type="button" id="btn-restore-local" class="btn btn-primary">
+                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                 Descargar al celular
+               </button>`}
+          <button type="button" id="btn-open-delete" class="btn btn-danger-soft">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+            Borrar todo
+          </button>
+        </div>`;
+
+      if (isBoth) {
+        document.getElementById('btn-open-release').addEventListener('click', () => openReleaseModal(item));
+      } else {
+        document.getElementById('btn-restore-local').addEventListener('click', () => restoreToLocal(item.id));
+      }
+      document.getElementById('btn-open-delete').addEventListener('click', () => openDeleteModal(item));
+    }
+
+    function renderGallery() {
+      const view = document.getElementById('view-gallery');
+      const activeItems = state.items.filter(i => i.status !== 'deleted');
+      view.innerHTML = `
+        ${renderStorageCard()}
+        <div class="section-head"><h2>Galería multimedia</h2><span class="section-sub">${activeItems.length} archivos</span></div>
+        <p class="section-sub">Selecciona un elemento para abrir el visor con las acciones bifurcadas.</p>
+        ${activeItems.length === 0
+          ? `<div class="empty-state"><strong>Galería vacía</strong><p>Reinicia la demo desde la parte superior para recuperar los archivos.</p></div>`
+          : `<div class="item-list">
+              ${activeItems.map(item => {
+                const badge = getBadgeInfo(item.status);
+                return `
+                  <article class="item-card" data-open-id="${item.id}" role="button" tabindex="0">
+                    <div class="thumb">${getArtworkSVG(item.palette, false, '')}</div>
+                    <div class="item-info">
+                      <strong>${item.title}</strong>
+                      <span>${formatSize(item.sizeGB)} • ${item.label}</span>
+                      <span class="${badge.cls}" style="font-size:11px;padding:3px 9px;display:inline-flex;">${item.status === 'both' ? 'Local + Nube' : 'Solo en nube'}</span>
+                    </div>
+                  </article>`;
+              }).join('')}
+            </div>`}`;
+
+      view.querySelectorAll('[data-open-id]').forEach(el => {
+        const go = () => {
+          state.selectedId = el.getAttribute('data-open-id');
+          switchTab('viewer');
+        };
+        el.addEventListener('click', go);
+        el.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
+        });
+      });
+    }
+
+    function renderTrash() {
+      const view = document.getElementById('view-trash');
+      const freedItems = state.items.filter(i => i.status === 'cloud');
+      view.innerHTML = `
+        <div class="section-head"><h2>Papelera local (30 días)</h2><span class="section-sub">${freedItems.length} guardados</span></div>
+        <p class="section-sub">Copias desvinculadas del teléfono que pueden restaurarse localmente sin conexión durante 30 días. Sus respaldos siguen seguros en Google Fotos.</p>
+        ${freedItems.length === 0
+          ? `<div class="empty-state">
+               <strong>Sin archivos liberados todavía</strong>
+               <p>Cuando liberes espacio desde el visor, aparecerán aquí para que puedas recuperar la copia local si te arrepientes.</p>
+               <button type="button" class="btn btn-neutral" id="btn-go-viewer">Ir al visor</button>
+             </div>`
+          : `<div class="item-list">
+              ${freedItems.map(item => `
+                <article class="item-card" style="cursor:default;">
+                  <div class="thumb">${getArtworkSVG(item.palette, false, '')}</div>
+                  <div class="item-info">
+                    <strong>${item.title}</strong>
+                    <span>${formatSize(item.sizeGB)} liberados • ${getDaysLeft(item.releasedAt)} días restantes</span>
+                    <button type="button" class="btn btn-neutral" data-restore-id="${item.id}" style="min-height:34px;padding:6px 12px;font-size:12px;margin-top:4px;">Restaurar al celular</button>
+                  </div>
+                </article>`).join('')}
+            </div>`}`;
+
+      const goBtn = document.getElementById('btn-go-viewer');
+      if (goBtn) goBtn.addEventListener('click', () => switchTab('viewer'));
+      view.querySelectorAll('[data-restore-id]').forEach(btn => {
+        btn.addEventListener('click', () => restoreToLocal(btn.getAttribute('data-restore-id')));
+      });
+    }
+
+    function render() {
+      renderTopBar();
+      renderViewer();
+      renderGallery();
+      renderTrash();
+
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      document.getElementById(`view-${state.tab}`).classList.add('active');
+
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-tab') === state.tab);
+      });
+
+      const freedCount = state.items.filter(i => i.status === 'cloud').length;
+      const dot = document.getElementById('trash-count');
+      dot.hidden = freedCount === 0;
+      dot.textContent = String(freedCount);
+    }
+
+    function switchTab(tab) {
+      state.tab = tab;
+      saveState();
+      render();
+    }
+
+    let pendingItemId = null;
+
+    function openReleaseModal(item) {
+      pendingItemId = item.id;
+      const sz = formatSize(item.sizeGB);
+      document.getElementById('release-phone-label').textContent = `Tu Teléfono: +${sz} liberados`;
+      document.getElementById('btn-confirm-release').textContent = `Confirmar y liberar ${sz}`;
+      document.getElementById('modal-release').classList.add('open');
+    }
+
+    function openDeleteModal(item) {
+      pendingItemId = item.id;
+      document.getElementById('delete-item-label').textContent = `Se eliminará ${item.title}`;
+      const switchBtn = document.getElementById('btn-switch-release');
+      switchBtn.style.display = item.status === 'both' ? 'inline-flex' : 'none';
+      document.getElementById('modal-delete').classList.add('open');
+    }
+
+    function closeModals() {
+      document.getElementById('modal-release').classList.remove('open');
+      document.getElementById('modal-delete').classList.remove('open');
+      pendingItemId = null;
+    }
+
+    function confirmRelease() {
+      const item = state.items.find(i => i.id === pendingItemId);
+      if (!item) return closeModals();
+      snapshot();
+      item.status = 'cloud';
+      item.releasedAt = Date.now();
+      saveState();
+      closeModals();
+      render();
+      showToast(`${formatSize(item.sizeGB)} liberados. Sigue segura en Google Fotos.`, true);
+    }
+
+    function confirmDelete() {
+      const item = state.items.find(i => i.id === pendingItemId);
+      if (!item) return closeModals();
+      snapshot();
+      item.status = 'deleted';
+      saveState();
+      closeModals();
+      render();
+      showToast(`${item.title} se eliminó de la cuenta.`, true);
+    }
+
+    function restoreToLocal(id) {
+      const item = state.items.find(i => i.id === id);
+      if (!item) return;
+      snapshot();
+      item.status = 'both';
+      item.releasedAt = null;
+      saveState();
+      render();
+      showToast(`Copia local restaurada en el celular.`, true);
+    }
+
+    function resetDemo() {
+      snapshot();
+      state = cloneDefaults();
+      saveState();
+      render();
+      showToast('Demostración reiniciada.', false);
+    }
+
+    // Wire events
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
+    });
+    document.getElementById('btn-confirm-release').addEventListener('click', confirmRelease);
+    document.getElementById('btn-cancel-release').addEventListener('click', closeModals);
+    document.getElementById('btn-confirm-delete').addEventListener('click', confirmDelete);
+    document.getElementById('btn-cancel-delete').addEventListener('click', closeModals);
+    document.getElementById('btn-switch-release').addEventListener('click', () => {
+      const item = state.items.find(i => i.id === pendingItemId);
+      document.getElementById('modal-delete').classList.remove('open');
+      if (item && item.status === 'both') openReleaseModal(item);
+    });
+    document.getElementById('toast-undo').addEventListener('click', undoLast);
+
+    ['modal-release', 'modal-delete'].forEach(id => {
+      document.getElementById(id).addEventListener('click', e => {
+        if (e.target.id === id) closeModals();
+      });
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeModals();
+    });
+
+    render();
+  </script>
+</body>
+</html>
